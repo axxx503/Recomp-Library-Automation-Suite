@@ -1,0 +1,31 @@
+# Local user configuration & secrets (NEVER commit real paths/IDs/keys)
+config.json
+.env
+.pii_local.txt
+
+# Backups, logs, reports, and temporary staging
+*.bak
+*.bak_*
+*.log
+*.tmp
+logs/
+reports/
+_staging/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# OS / IDE metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

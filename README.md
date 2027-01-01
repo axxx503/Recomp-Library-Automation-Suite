@@ -180,15 +180,31 @@ See the full bilingual license in [LICENSE.md](./LICENSE.md).
 
 ---
 
-## 🐍 Included Python Automation Scripts (`scripts/`)
+## 🐍 Unified CLI (`recomp_cli.py`) & Upgraded Automation Suite (`v1.0`)
 
-All scripts below use **zero external dependencies** (Python 3.11+ standard library only) and support `--dry-run` by default before `--execute`. Copy [`config.example.json`](./config.example.json) and replace placeholders (`<SERVER_IP>`, `<SHARE_NAME>`, `<USER>`, `<STEAM_ACCOUNT_ID>`) before running:
+Starting with **v1.0**, all automation workflows are powered by the modular, zero-dependency **`recomp_suite/`** package (Python 3.11+ standard library only) and the unified **`recomp_cli.py`** entry point — with **Copy-Only defaults**, **automatic timestamped backups**, **hard-blocked `steamapps\common` & personal directories**, **direct 10GbE DAC (`10.10.10.1 <-> 10.10.10.2`) awareness**, and **Switch 1 (`0100...`) vs. Switch 2 (`0400...`) separation**.
+
+Copy [`config.example.json`](./config.example.json) to `config.json` (automatically ignored by `.gitignore`) before running write commands:
+
+| Command | Mode | Purpose |
+| :--- | :--- | :--- |
+| `python recomp_cli.py doctor` | Read-Only | Full health audit: 10GbE `Z:\` (`10.10.10.2`), `SMB Multichannel`, `library.json`, broken symlinks & versioned-subfolder drift, NVMe locality warnings (Shader/Saves/Keys), Switch 1/2 & key-revision selector, Flycast `emu.cfg`, `C:` free space, `AGENTS_SYNC.json`, and forgotten archives. |
+| `python recomp_cli.py zero-pii` | Read-Only | Mandatory pre-release Git PII gate — ensures `0` personal usernames, LAN IPs, Steam AccountIDs, or private `uc-*` cloud keys exist in tracked files. |
+| `python recomp_cli.py steam-sync [--execute]` | Dry-Run Default | Atomic `shortcuts.vdf` + Steam Cloud collection (`version = max + 100`, `timestamp = now + 10000`, dynamic `uc-*` key discovery, unsigned 32-bit `appid & 0xFFFFFFFF`, unquoted `StartDir`) + optional `--steam-input`. Enforces both `steam.exe` & `steamwebhelper.exe` closed. |
+| `python recomp_cli.py switch [--classify <TID>]` | Read-Only | Classifies Switch 1 (`0100...` — `eden`/`yuzu`) vs. Switch 2 (`0400...` — `Eglantine`/`Lichii`), ranks `prod.keys` by highest cryptographic key revision (never file size), and verifies the unified Firmware/Keys pack. |
+| `python recomp_cli.py artwork [--execute]` | Dry-Run Default | Fetches 4-slot Steam `grid/` artwork via SteamGridDB (`STEAMGRIDDB_API_KEY` env var) with local cover fallback. |
+| `python recomp_cli.py smoke-test --game <id> [--execute]` | Dry-Run Default | Safe launch smoke-tester (`--game`, `--limit N`, `--seconds 5`) verifying live process survival without launching the whole library at once. |
+| `python recomp_cli.py storage-opt [--action report\|compress\|decompress]` | Report-Only Default | Detects forgotten archives (`>= 10 MB`) and supports optional NTFS `XPRESS16K` compression with hard blocklists and proper `compact /u /exe` rollback. |
+
+### Backward-Compatible Standalone Scripts (`scripts/`)
 
 | Script | Target | Purpose |
 | :--- | :--- | :--- |
-| [`scripts/server_organizer.py`](./scripts/server_organizer.py) | Debian/CasaOS (`/media/storage`) | Zero-deletion server organizer: builds standardized 4-folder console layouts (`keys/`, `texture/`, `saves/`, `games/`), consolidates `NVIDIA_GeForce/`, and archives duplicates (`>= 5 MB`) into `Duplicates_Archive/` with `.root_source.txt`. |
-| [`scripts/pc_to_server_migrator.py`](./scripts/pc_to_server_migrator.py) | Windows PC -> `Z:\` | Migrates server-bound consoles (`PS3`, `PS2`, `PS1`, `PSP`, `PS_Vita`, `Switch 1`, `Wii`, `Wii U`, `3DS`, `DS`, `GBA`) with 100% `SHA-256` verification before deleting local copies (strictly excluding PC, `PS4`, `PS5`, and `Switch 2`). |
-| [`scripts/nvidia_15day_archiver.py`](./scripts/nvidia_15day_archiver.py) | Windows PC -> `Z:\NVIDIA_GeForce` | 15-day tiered ShadowPlay archiver with Windows file-lock detection and `SHA-256` verification before freeing local SSD space. |
-| [`scripts/relink_phase4.py`](./scripts/relink_phase4.py) | Windows PC | Relinks `C:\Recomp Library` symlinks and updates `yuzu`, `eden`, `PCSX2`, `Cemu`, `Dolphin`, and `RetroArch` configs to `Z:\`. |
-| [`scripts/fix_steam_vdf.py`](./scripts/fix_steam_vdf.py) | Steam (`shortcuts.vdf`) | Binary VDF parser/serializer that safely updates moved `Exe`/`StartDir` paths while preserving `appid`, `AppName`, and `Recomp Library` `tags`. |
-| [`scripts/restore_recomp_collection.py`](./scripts/restore_recomp_collection.py) | Steam (`cloudstorage`) | Restores the `Recomp Library` sidebar collection in `cloud-storage-namespace-1.json` and `.modified.json` for all tagged `appid`s. |
+| [`scripts/server_organizer.py`](./scripts/server_organizer.py) | Debian/CasaOS (`/media/storage`) | Zero-deletion server organizer with atomic app-directory protection (`PS3_GAME`/`USRDIR`/`sce_sys`/`eboot.bin`), standardized 4-folder console layouts, `NVIDIA_GeForce/`, and `Duplicates_Archive/` with `.root_source.txt`. |
+| [`scripts/pc_to_server_migrator.py`](./scripts/pc_to_server_migrator.py) | Windows PC -> `Z:\` | Config-driven **Copy-Only default** console migrator with `SHA-256` verification (`--delete-verified` opt-in; hard-excludes PC, `steamapps\common`, `PS4`, `PS5`, and `Switch 2`). |
+| [`scripts/nvidia_15day_archiver.py`](./scripts/nvidia_15day_archiver.py) | Windows PC -> `Z:\NVIDIA_GeForce` | 15-day tiered ShadowPlay archiver (**Copy-Only default**) with Windows file-lock detection and `SHA-256` verification. |
+| [`scripts/relink_phase4.py`](./scripts/relink_phase4.py) | Windows PC | Safe `--dry-run` default relink auditor/updater with timestamped backups supporting `AppData\Dolphin Emulator`, `DuckStation`, `PCSX2`, `Cemu`, `RetroArch`, `yuzu`, and `eden`. |
+| [`scripts/fix_steam_vdf.py`](./scripts/fix_steam_vdf.py) | Steam (`shortcuts.vdf`) | Safe wrapper over `recomp_suite.vdf_steam` (timestamped backup, round-trip check, `steam.exe` + `steamwebhelper.exe` lock guard, unquoted `StartDir`). |
+| [`scripts/restore_recomp_collection.py`](./scripts/restore_recomp_collection.py) | Steam (`cloudstorage`) | Safe wrapper over `recomp_suite.vdf_steam` (dynamic collection key, unsigned 32-bit AppIDs, `version/timestamp` cloud bump). |
+
+See full version history in [CHANGELOG.md](./CHANGELOG.md).

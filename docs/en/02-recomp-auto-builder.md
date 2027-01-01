@@ -187,3 +187,11 @@ All external tools, standalone applications, and libraries referenced in this pl
 - **Storefront & Controller Integration**: **Valve Steam Client & Steam Input / VDF Format** ([https://store.steampowered.com/](https://store.steampowered.com/)) *(by Valve Corporation — Proprietary / Free Client)*.
 - **Runtime, Audio, Graphics, Python & OS Utilities**: **Python 3** ([https://www.python.org/](https://www.python.org/)) *(by Python Software Foundation — PSF License)*, **Pillow (PIL Fork)** ([https://python-pillow.org/](https://python-pillow.org/)) *(by Jeffrey A. Clark / Alex Clark & Contributors — HPND / MIT-CMU License)*, **libopus** ([https://opus-codec.org/](https://opus-codec.org/)) *(by Xiph.Org Foundation — BSD-3-Clause License)*, **SDL2** ([https://www.libsdl.org/](https://www.libsdl.org/)) *(by Sam Lantinga & SDL Contributors — zlib License)*, and **Microsoft Windows Native Utilities (`mklink` / `Robocopy` / `PowerShell` / `Registry`)** *(by Microsoft Corporation — Windows OS Built-in Tools)*.
 - **License & Contact**: Copyright © 2026 **`axxx503`** — Free for personal/non-commercial use; commercial use strictly prohibited without written permission (see [**LICENSE.md**](../../LICENSE.md) | [https://bio.site/V7dt1](https://bio.site/V7dt1) | `v7dtads@gmail.com` | [https://buymeacoffee.com/axxx503](https://buymeacoffee.com/axxx503)).
+
+---
+
+## v1.0 Field-Hardened Upgrades (Switch 1/2 Separation, Protected Builds & Emulator Checks)
+
+- **Switch 1 (`0100...`) vs. Switch 2 (`0400...`) & Key-Revision Auto-Selector**: Run `python recomp_cli.py switch` to classify Title IDs, audit isolated portable `user` folders (`Eglantine`/`Lichii` vs `eden`/`yuzu`), verify the unified Firmware/Keys pack, and rank `prod.keys` by highest `key_area_key_application_*` / `master_key_*` hex index (never by file size alone).
+- **Protected Projects (`protected_projects` in `config.json`)**: Custom-patched or localized Recomp installations (e.g., `gr2port`, `afterglow`) are strictly skipped by updaters so patches/localizations are never overwritten.
+- **Pre-Flight Disk Space & Emulator Health**: `python recomp_cli.py doctor` checks `C:\` free space (`>= 25 GB`) before builds, flags versioned-subfolder/exe drift, and verifies Flycast (`rend.DumpTextures = no` and `Dreamcast.AutoLoadState = no`).

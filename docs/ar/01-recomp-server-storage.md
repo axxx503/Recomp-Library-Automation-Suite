@@ -187,3 +187,11 @@ flowchart TD
 - **التكامل مع المتاجر وأيدي التحكم**: `Valve Steam Client & Steam Input / VDF Format` ([https://store.steampowered.com/](https://store.steampowered.com/)) *(by Valve Corporation — Proprietary / Free Client)*.
 - **المكتبات البرمجية والصوتية والرسومية وأدوات النظام**: `Python 3` ([https://www.python.org/](https://www.python.org/)) *(by Python Software Foundation — PSF License)*، و `Pillow (PIL Fork)` ([https://python-pillow.org/](https://python-pillow.org/)) *(by Jeffrey A. Clark / Alex Clark & Contributors — HPND / MIT-CMU License)*، و `libopus` ([https://opus-codec.org/](https://opus-codec.org/)) *(by Xiph.Org Foundation — BSD-3-Clause License)*، و `SDL2` ([https://www.libsdl.org/](https://www.libsdl.org/)) *(by Sam Lantinga & SDL Contributors — zlib License)*، و `Microsoft Windows Native Utilities (mklink / Robocopy / PowerShell / Registry)` *(by Microsoft Corporation — Windows OS Built-in Tools)*.
 - **الترخيص والتواصل**: جميع الحقوق محفوظة © 2026 للمطور **`axxx503`** — مسموح ومجاني للاستخدام الشخصي غير الربحي، ويُمنع الاستخدام التجاري منعاً باتاً إلا بترخيص مكتوب (راجع [**LICENSE.md**](../../LICENSE.md) | [https://bio.site/V7dt1](https://bio.site/V7dt1) | `v7dtads@gmail.com` | [https://buymeacoffee.com/axxx503](https://buymeacoffee.com/axxx503)).
+
+---
+
+## ترقيات الإصدار v1.0 الميدانية (كابل 10GbE المباشر، Copy-Only، وقواعد السلامة)
+
+- **الربط المباشر 10GbE (`10.10.10.1 <-> 10.10.10.2`)**: ثبّت تدفق SMB حصراً على كابل 10G عبر `New-SmbMultichannelConstraint -ServerName "10.10.10.2" -InterfaceAlias "<10G_IFACE>"`، واحفظ بيانات الدخول عبر `cmdkey`، وعطّل نوم الكرت (`PnPCapabilities = 0x18`) لمنع الرجوع للواي فاي أو الراوتر.
+- **فصل المنصات وإلزامية الـ NVMe المحلي**: أبقِ ألعاب Switch 2 (`0400...`) وبورتات PS4/PS5 وكاش الشيدرز والتخزينات والمفاتيح (`prod.keys`) محلياً على SSD/NVMe. شغّل `python recomp_cli.py doctor` لرصد أي وصلة شيدر/حفظ/مفاتيح مربوطة بالخطأ على الشبكة `Z:\`.
+- **الحظر الصلب ووضع Copy-Only**: يمنع `recomp_suite/safety.py` لمس `steamapps\common` والمجلدات الشخصية المحمية. كل عمليات الترحيل تعمل بـ **Copy-Only افتراضياً** (الحذف فقط بعلم `--delete-verified` بعد التحقق بـ SHA-256)، وللتراجع عن ضغط `XPRESS16K` يجب استخدام `compact /u /exe` حصراً.

@@ -184,15 +184,31 @@ flowchart TD
 
 ---
 
-## 🐍 سكربتات الأتمتة المرفقة (`scripts/`)
+## 🐍 الواجهة الموحدة (`recomp_cli.py`) وحزمة الإصدار **`v1.0`**
 
-جميع السكربتات التالية تعمل بمكتبات **Python 3.11+ القياسية فقط** (دون اعتماديات خارجية) وتدعم وضع `--dry-run` قبل `--execute`. انسخ [`config.example.json`](./config.example.json) واستبدل القيم الافتراضية (`<SERVER_IP>`, `<SHARE_NAME>`, `<USER>`, `<STEAM_ACCOUNT_ID>`) قبل التشغيل:
+ابتداءً من الإصدار **`v1.0`**، تعمل المنظومة عبر حزمة **`recomp_suite/`** القياسية (مكتبات Python 3.11+ فقط دون اعتماديات خارجية) وواجهة **`recomp_cli.py`** الموحدة — مع **سياسة Copy-Only افتراضياً**، و**نسخ احتياطية مؤرّخة تلقائياً**، و**حظر برمجي صلب لـ `steamapps\common` والمجلدات الشخصية المحمية**، ودعم رابط **10GbE المباشر (`10.10.10.1 <-> 10.10.10.2`)** وفصل **Switch 1 (`0100...`) عن Switch 2 (`0400...`)**.
+
+انسخ [`config.example.json`](./config.example.json) إلى `config.json` (مستثنى تلقائياً في `.gitignore`) قبل تشغيل أوامر الكتابة:
+
+| الأمر | الوضع الافتراضي | الوظيفة |
+| :--- | :--- | :--- |
+| `python recomp_cli.py doctor` | قراءة فقط | فحص شامل لرابط `Z:\` (`10.10.10.2`)، وقيد `SMB Multichannel`، و`library.json`، والوصلات المكسورة وانحراف المجلدات المرقّمة، وتحذير فوري لو كان `Shader Cache`/`Saves`/`Keys` على الشبكة، وفصل Switch 1/2 واختيار أعلى مراجعة مفاتيح، وفحص `Flycast` ومساحة `C:` و`AGENTS_SYNC.json` والأرشيفات المنسية. |
+| `python recomp_cli.py zero-pii` | قراءة فقط | بوابة الخصوصية قبل الرفع لـ GitHub — تضمن `0` تسريبات لأسماء المستخدمين أو عناوين LAN أو معرّفات Steam أو مفاتيح المجموعات الخاصة. |
+| `python recomp_cli.py steam-sync [--execute]` | Dry-Run افتراضياً | تحديث ذري لـ `shortcuts.vdf` ومجموعة Steam السحابية (اكتشاف ديناميكي للمفتاح، معرّفات Unsigned 32-bit `appid & 0xFFFFFFFF`، رفع `version = max + 100` و`timestamp = now + 10000`، وتوحيد `StartDir` غير المقتبس + `--steam-input`) مع التحقق من إغلاق `steam.exe` و`steamwebhelper.exe` معاً. |
+| `python recomp_cli.py switch [--classify <TID>]` | قراءة فقط | تصنيف Switch 1 (`0100...` — `eden`/`yuzu`) مقابل Switch 2 (`0400...` — `Eglantine`/`Lichii`)، وترتيب ملفات `prod.keys` حسب أعلى فهرس مفتاح تشفير (وليس حجم الملف)، وفحص حزمة الفيرموير والمفاتيح الموحدة. |
+| `python recomp_cli.py artwork [--execute]` | Dry-Run افتراضياً | جلب صور الـ Grid الأربعة عبر SteamGridDB (`STEAMGRIDDB_API_KEY`) مع fallback محلي من كاش اللانشر. |
+| `python recomp_cli.py smoke-test --game <id> [--execute]` | Dry-Run افتراضياً | اختبار إقلاع حي آمن (`--game` و`--limit N` و`--seconds 5`) يتحقق من استقرار العملية دون تشغيل كامل المكتبة دفعة واحدة. |
+| `python recomp_cli.py storage-opt [--action report\|compress\|decompress]` | Report-Only افتراضياً | رصد الأرشيفات المنسية (`>= 10 MB`) وضغط `NTFS XPRESS16K` الاختياري مع الحظر الصلب لـ `steamapps\common` والتراجع الصحيح عبر `compact /u /exe`. |
+
+### السكربتات المستقلة المتوافقة (`scripts/`)
 
 | السكربت | البيئة المستهدفة | الوظيفة |
 | :--- | :--- | :--- |
-| [`scripts/server_organizer.py`](./scripts/server_organizer.py) | السيرفر (`/media/storage`) | تنظيم السيرفر بسياسة **صفر حذف** إلى هيكل 4 مجلدات لكل منصة (`keys/`, `texture/`, `saves/`, `games/`)، وتوحيد `NVIDIA_GeForce/`، وأرشفة التكرارات (`>= 5 MB`) في `Duplicates_Archive/` مع `.root_source.txt`. |
-| [`scripts/pc_to_server_migrator.py`](./scripts/pc_to_server_migrator.py) | الويندوز -> `Z:\` | ترحيل المنصات المتجهة للسيرفر والتحقق بـ `SHA-256` بنسبة 100% قبل حذف النسخ المحلية (مع استثناء ألعاب الـ PC و `PS4` و `PS5` و `Switch 2` بالكامل). |
-| [`scripts/nvidia_15day_archiver.py`](./scripts/nvidia_15day_archiver.py) | الويندوز -> `Z:\NVIDIA_GeForce` | أرشفة لقطات NVIDIA الأقدم من 15 يوماً مع فحص قفل الملف والتحقق بـ `SHA-256`. |
-| [`scripts/relink_phase4.py`](./scripts/relink_phase4.py) | الويندوز | إعادة ربط وصلات `C:\Recomp Library` وتحديث مسارات `yuzu` و `eden` و `PCSX2` و `Cemu` و `Dolphin` و `RetroArch` نحو `Z:\`. |
-| [`scripts/fix_steam_vdf.py`](./scripts/fix_steam_vdf.py) | Steam (`shortcuts.vdf`) | محلل VDF ثنائي آمن يحدّث مسارات `Exe`/`StartDir` المنتقلة مع الحفاظ التام على `appid` و `AppName` و `tags`. |
-| [`scripts/restore_recomp_collection.py`](./scripts/restore_recomp_collection.py) | Steam (`cloudstorage`) | استعادة مجموعة `Recomp Library` في القائمة الجانبية لـ Steam داخل `cloud-storage-namespace-1.json` و `.modified.json`. |
+| [`scripts/server_organizer.py`](./scripts/server_organizer.py) | السيرفر (`/media/storage`) | تنظيم السيرفر بسياسة **صفر حذف** وحماية مجلدات الألعاب المفكوكة (`PS3_GAME`/`USRDIR`/`sce_sys`/`eboot.bin`) مع هيكل 4 مجلدات لكل منصة و`NVIDIA_GeForce/` و`Duplicates_Archive/`. |
+| [`scripts/pc_to_server_migrator.py`](./scripts/pc_to_server_migrator.py) | الويندوز -> `Z:\` | ترحيل يعتمد `config.json` بسياسة **Copy-Only افتراضياً** مع تحقق `SHA-256` (الحذف فقط بعلم `--delete-verified` مع حظر `steamapps\common` و`PS4`/`PS5`/`Switch 2`). |
+| [`scripts/nvidia_15day_archiver.py`](./scripts/nvidia_15day_archiver.py) | الويندوز -> `Z:\NVIDIA_GeForce` | أرشفة لقطات NVIDIA الأقدم من 15 يوماً (**Copy-Only افتراضياً**) مع فحص قفل الملف والتحقق بـ `SHA-256`. |
+| [`scripts/relink_phase4.py`](./scripts/relink_phase4.py) | الويندوز | فحص/تحديث وصلات `C:\Recomp Library` ومسارات `AppData\Dolphin Emulator` و`DuckStation` و`PCSX2` و`Cemu` و`RetroArch` و`yuzu` و`eden` مع نسخ احتياطي مؤرّخ. |
+| [`scripts/fix_steam_vdf.py`](./scripts/fix_steam_vdf.py) | Steam (`shortcuts.vdf`) | واجهة آمنة لـ `recomp_suite.vdf_steam` (نسخ احتياطي مؤرّخ، فحص إغلاق `steam.exe` و`steamwebhelper.exe`، وتوحيد `StartDir`). |
+| [`scripts/restore_recomp_collection.py`](./scripts/restore_recomp_collection.py) | Steam (`cloudstorage`) | واجهة آمنة لـ `recomp_suite.vdf_steam` (اكتشاف ديناميكي للمفتاح، Unsigned 32-bit AppIDs، ورفع `version/timestamp` السحابي). |
+
+راجع سجل التغييرات الكامل في [CHANGELOG.md](./CHANGELOG.md).

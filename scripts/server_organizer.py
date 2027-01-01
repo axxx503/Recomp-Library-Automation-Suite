@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
 """
-server_organizer.py — Full Server Reorganization & Standardized Console Layout (ZERO DELETION).
+server_organizer.py (v1.0) — Full Server Reorganization & Standardized Console Layout (ZERO DELETION).
 
 Enforces:
-1. STRICT ZERO DELETION on /media/storage.
-2. Standardized 4-folder console layout at /media/storage/<Console>/{keys,texture,saves,games}/
-   for PlayStation 3, PlayStation 2, PlayStation 1, PSP, PS_Vita,
-   Nintendo Switch, Nintendo Wii, Nintendo Wii U, Nintendo 3DS, Nintendo DS, GBA, Retro_Arcade.
-   (Never moves PS4, PS5, or Switch 2 into server console folders; never disassembles atomic game dirs).
-3. Consolidates NVIDIA GeForce captures into /media/storage/NVIDIA_GeForce/<Game>/
-   and duplicates into /media/storage/NVIDIA_GeForce/Duplicate_Videos/<Game>/.
-4. Moves non-NVIDIA, non-console duplicates >= 5 MB into /media/storage/Duplicates_Archive/<Category>/
-   with adjacent .root_source.txt files.
+1. STRICT ZERO DELETION on storage root (default `/media/storage`).
+2. Standardized 4-folder console layout (`<Console>/{keys,texture,saves,games}/`)
+   for server-bound consoles (strictly excluding PC, SteamLibrary, PS4, PS5, Switch 2,
+   and unpacked atomic app dirs containing `PS3_GAME`/`USRDIR`/`sce_sys`/`PARAM.SFO`/`eboot.bin`).
+3. Consolidates NVIDIA GeForce captures into `NVIDIA_GeForce/<Game>/`
+   and duplicates into `NVIDIA_GeForce/Duplicate_Videos/<Game>/`.
+4. Moves non-NVIDIA, non-console duplicates >= 5 MB into `Duplicates_Archive/<Category>/`
+   with adjacent `.root_source.txt` provenance sidecars.
 """
 
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -52,6 +49,7 @@ CONSOLE_SUBFOLDERS = ("keys", "texture", "saves", "games")
 
 EXCLUDED_TOP_DIRS = {
     "SteamLibrary",
+    "steamapps",
     "PS4",
     "PS5",
     "System Volume Information",
@@ -60,6 +58,8 @@ EXCLUDED_TOP_DIRS = {
     "lost+found",
     "Recomp_Built_Games",
     "Games_Saves_Backup",
+    "Unified_Saves_Sync",
+    "Backups",
 }
 
 EXCLUDED_NAMES = {
@@ -75,20 +75,15 @@ EXCLUDED_NAMES = {
     "__pycache__",
 }
 
+# Unpacked application/game directory markers that MUST NEVER be disassembled by dedup
+ATOMIC_APP_MARKERS = {"ps3_game", "usrdir", "sce_sys", "param.sfo", "eboot.bin", "romfs", "exefs"}
+
 NVIDIA_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".png", ".jpg", ".jpeg", ".webp", ".jxr", ".hdr"}
 NVIDIA_KW = {"nvidia", "geforce", "shadowplay", "nvidia_geforce"}
 SHADOWPLAY_RE = re.compile(
     r"^(.+?)[\s_]+\d{4}\.\d{2}\.\d{2}\s*-\s*\d{2}\.\d{2}\.\d{2}(?:\.\d+)?(?:\.DVR)?$",
     re.IGNORECASE,
 )
-
-DUP_SUBDIRS = [
-    "Videos",
-    "Photos_and_Images",
-    "Games_and_ROMs",
-    "Documents_and_Books",
-    "Unknown_Unrecognized",
-]
 
 EXT_MAP = {
     "Videos": {".mkv", ".mp4", ".avi", ".mov", ".srt", ".ass"},
@@ -98,11 +93,19 @@ EXT_MAP = {
 }
 
 
+def is_atomic_app_dir(dp: Path, dirnames: list[str], filenames: list[str]) -> bool:
+    names_low = {x.lower() for x in dirnames} | {x.lower() for x in filenames}
+    if names_low & ATOMIC_APP_MARKERS:
+        return True
+    has_exe = any(f.lower().endswith(".exe") for f in filenames)
+    has_runtime = any(f.lower().endswith((".dll", ".pak", ".psarc")) for f in filenames)
+    return has_exe and has_runtime
+
+
 def detect_console_from_path(p: Path) -> str | None:
     s = str(p).lower()
     parts = [x.lower() for x in p.parts]
-    # Never classify PS4 / PS5 / Switch 2 as server-bound console
-    if any(k in parts for k in ("ps4", "ps5", "ps5g", "ns2games", "switch 2", "switch2")):
+    if any(k in parts for k in ("ps4", "ps5", "ps5g", "ns2games", "switch 2", "switch2", "steamapps", "steamlibrary")):
         return None
     if any(k in s for k in ("ps3", "playstation 3", "ps3_game", "ps3_discs")):
         return "PlayStation 3"
@@ -134,7 +137,7 @@ def detect_console_from_path(p: Path) -> str | None:
 def detect_console_role(p: Path) -> str:
     s = str(p).lower()
     name = p.name.lower()
-    if name.endswith((".keys", ".rap")) or any(k in s for k in ("/keys", "firmware", "bios")):
+    if name.endswith((".keys", ".rap")) or any(k in s for k in ("/keys", "\\keys", "firmware", "bios")):
         return "keys"
     if name.endswith((".dds", ".htc", ".hts")) or any(k in s for k in ("/texture", "/textures", "/load", "/mods", "/patches")):
         return "texture"
@@ -151,12 +154,15 @@ def is_nvidia(p: Path) -> bool:
     return bool(SHADOWPLAY_RE.match(p.stem) or "shadowplay" in p.stem.lower())
 
 
-def nvidia_game_name(p: Path) -> str:
+def nvidia_game_name(p: Path, share_name: str = "") -> str:
     m = SHADOWPLAY_RE.match(p.stem)
     if m and m.group(1).strip(" ._-"):
         return re.sub(r'[<>:"/\\|?*]', "_", m.group(1).strip(" ._-"))
     par = p.parent.name.strip()
-    if par.lower() not in {"nvidia", "geforce", "shadowplay", "nvidia_geforce", "duplicate_videos", "videos", "<SHARE_NAME>", "organized"}:
+    skip = {"nvidia", "geforce", "shadowplay", "nvidia_geforce", "duplicate_videos", "videos", "organized"}
+    if share_name:
+        skip.add(share_name.lower())
+    if par.lower() not in skip:
         return re.sub(r'[<>:"/\\|?*]', "_", par)
     return "Uncategorized_NVIDIA"
 
@@ -208,47 +214,43 @@ def unique_dest(dest_dir: Path, name: str, copy_style: bool = True) -> Path:
         i += 1
 
 
-def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path) -> int:
+def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path, share_name: str = "") -> int:
     target = target.resolve()
     min_bytes = int(min_size_mb * 1024 * 1024)
     now_ts = time.time()
     mode = "EXECUTE" if execute else "DRY-RUN"
 
-    print(f"=== Server Full Reorganizer [{mode}] (ZERO DELETION) ===")
+    print(f"=== Server Full Reorganizer v1.0 [{mode}] (STRICT ZERO DELETION) ===")
     print(f"Target: {target}")
 
-    # Atomic game units to move cleanly as whole directories
     atomic_console_moves: list[tuple[Path, Path, str, str]] = []
     console_file_counts: dict[str, int] = defaultdict(int)
     nvidia_files: list[tuple[Path, int, float]] = []
     nvidia_size_groups: dict[int, list[tuple[Path, float]]] = defaultdict(list)
     regular_size_groups: dict[int, list[tuple[Path, float]]] = defaultdict(list)
-
-    # Identify known console game/rom folders inside <SHARE_NAME> & Emulators_ROMs & ps3
-    mgs_root = target / "<SHARE_NAME>"
     scanned_files = 0
+    protected_atomic_dirs = 0
 
     for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
         dp = Path(dirpath)
-        # Prune excluded top-level / system dirs
+        if dp != target and is_atomic_app_dir(dp, dirnames, filenames):
+            protected_atomic_dirs += 1
+            dirnames[:] = []
+            continue
+
         pruned = []
         for d in dirnames:
             if d.startswith(".") or d in EXCLUDED_NAMES:
                 continue
             if dp == target and d in EXCLUDED_TOP_DIRS:
                 continue
-            if dp == mgs_root and d in ("PS4", "PS5", "ps5g", "inFAMOUS Second Son port", "Recomp_Built_Games", "Games_Saves_Backup"):
-                continue
-            # If this subdir is already a standardized console folder at /media/storage/<Console>, keep it
             if dp == target and d in CONSOLES:
                 pruned.append(d)
                 continue
-            # Check if subdir is an atomic console game/emulator directory to move intact
             sub_p = dp / d
             console = detect_console_from_path(sub_p)
             if console and dp != target and not any(c in sub_p.parts for c in CONSOLES):
-                # Check if inside Emulators_ROMs/<Console>/<Game> or <SHARE_NAME>/ps3/<Game> or <SHARE_NAME>/The Legend of Zelda
-                if dp.name in {"Emulators_ROMs", "ps3"} or d in {"The Legend of Zelda", "Super Mario 3D All-Stars", "ZELDA BOTW Wii U v2"}:
+                if dp.name in {"Emulators_ROMs", "ps3"}:
                     role = detect_console_role(sub_p)
                     dest = target / console / role / d
                     atomic_console_moves.append((sub_p, dest, console, role))
@@ -287,7 +289,6 @@ def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path) -
                 elif st.st_size >= min_bytes:
                     regular_size_groups[st.st_size].append((fp, st.st_mtime))
 
-    # Deduplicate NVIDIA (ZERO DELETION -> Duplicate_Videos)
     nv_dups: set[Path] = set()
     nv_dup_bytes = 0
     for sz, grp in nvidia_size_groups.items():
@@ -314,7 +315,6 @@ def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path) -
                     nv_dups.add(d)
                     nv_dup_bytes += sz
 
-    # Deduplicate regular >= min_bytes (ZERO DELETION -> Duplicates_Archive)
     dup_archive_moves: list[dict] = []
     dup_bytes = 0
     for sz, grp in regular_size_groups.items():
@@ -339,35 +339,36 @@ def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path) -
                 f_grp.sort(key=lambda x: (x[1], len(str(x[0])), str(x[0])))
                 master = str(f_grp[0][0])
                 for d, _ in f_grp[1:]:
-                    if "/Duplicates_Archive/" in str(d):
+                    if "Duplicates_Archive" in d.parts:
                         continue
                     cat = dup_category(d)
-                    dup_archive_moves.append({
-                        "source": str(d),
-                        "master": master,
-                        "sha256": fh,
-                        "size_bytes": sz,
-                        "category": cat,
-                        "dest_dir": str(target / "Duplicates_Archive" / cat),
-                    })
+                    dup_archive_moves.append(
+                        {
+                            "source": str(d),
+                            "master": master,
+                            "sha256": fh,
+                            "size_bytes": sz,
+                            "category": cat,
+                            "dest_dir": str(target / "Duplicates_Archive" / cat),
+                        }
+                    )
                     dup_bytes += sz
 
     nv_primary = len(nvidia_files) - len(nv_dups)
     print(f"\n================ SERVER AUDIT SUMMARY [{mode}] ================")
     print(f"Total files scanned:               {scanned_files}")
+    print(f"Protected atomic app dirs skipped: {protected_atomic_dirs}")
     print(f"Files deleted (ZERO DELETION):     0")
     print(f"Console items -> 4-folder layout:  {len(atomic_console_moves)} moves")
-    for k, v in sorted(console_file_counts.items()):
-        print(f"  {k:<32} {v} files")
-    print(f"NVIDIA GeForce primary captures:   {nv_primary} -> /media/storage/NVIDIA_GeForce/")
-    print(f"NVIDIA GeForce duplicate captures: {len(nv_dups)} ({nv_dup_bytes/(1024**3):.2f} GB) -> NVIDIA_GeForce/Duplicate_Videos/")
-    print(f"Non-NVIDIA duplicates (>={min_size_mb:g}MB):   {len(dup_archive_moves)} ({dup_bytes/(1024**3):.2f} GB) -> /media/storage/Duplicates_Archive/")
+    print(f"NVIDIA GeForce primary captures:   {nv_primary}")
+    print(f"NVIDIA GeForce duplicate captures: {len(nv_dups)} ({nv_dup_bytes / (1024**3):.2f} GB)")
+    print(f"Non-NVIDIA duplicates (>={min_size_mb:g}MB):   {len(dup_archive_moves)} ({dup_bytes / (1024**3):.2f} GB)")
 
     if not execute:
         print("\n[DRY-RUN] No files moved. Re-run with --execute to apply.")
         return 0
 
-    confirm = input("Type CONFIRM to execute server reorganization: ").strip()
+    confirm = input("Type CONFIRM to execute server reorganization (ZERO DELETION): ").strip()
     if confirm != "CONFIRM":
         print("Aborted.")
         return 1
@@ -376,21 +377,13 @@ def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path) -
     log_path = log_dir / "server_reorg_execute.log"
     moved = 0
 
-    # Ensure all 12 standardized console 4-folder trees exist
     for c in CONSOLES:
         for sub in CONSOLE_SUBFOLDERS:
             (target / c / sub).mkdir(parents=True, exist_ok=True)
 
-    # Also relocate Recomp_Built_Games & Games_Saves_Backup to /media/storage/ root if inside <SHARE_NAME>
-    for special in ("Recomp_Built_Games", "Games_Saves_Backup"):
-        src_sp = mgs_root / special
-        dst_sp = target / special
-        if src_sp.exists() and not dst_sp.exists():
-            shutil.move(str(src_sp), str(dst_sp))
-
     with log_path.open("a", encoding="utf-8") as lf:
         lf.write(f"\n=== RUN {datetime.now(timezone.utc).isoformat()} ===\n")
-        for src, dst, c, r in atomic_console_moves:
+        for src, dst, _, _ in atomic_console_moves:
             if not src.exists():
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -402,7 +395,7 @@ def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path) -
         for fp, _, _ in nvidia_files:
             if not fp.exists():
                 continue
-            g = nvidia_game_name(fp)
+            g = nvidia_game_name(fp, share_name=share_name)
             ddir = (target / "NVIDIA_GeForce" / "Duplicate_Videos" / g) if fp in nv_dups else (target / "NVIDIA_GeForce" / g)
             if fp.parent == ddir:
                 continue
@@ -435,12 +428,13 @@ def run_server(target: Path, execute: bool, min_size_mb: float, log_dir: Path) -
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Zero-Deletion Server Reorganizer (v1.0)")
     ap.add_argument("--target", type=Path, default=Path("/media/storage"))
+    ap.add_argument("--share-name", type=str, default="", help="Optional share folder name to ignore in NVIDIA naming")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--dry-run", action="store_true", default=True)
     g.add_argument("--execute", action="store_true")
     ap.add_argument("--min-size-mb", type=float, default=5.0)
-    ap.add_argument("--log-dir", type=Path, default=Path(__file__).resolve().parent / "logs")
+    ap.add_argument("--log-dir", type=Path, default=Path(__file__).resolve().parent.parent / "logs")
     a = ap.parse_args()
-    sys.exit(run_server(a.target, a.execute, a.min_size_mb, a.log_dir))
+    sys.exit(run_server(a.target, a.execute, a.min_size_mb, a.log_dir, share_name=a.share_name))

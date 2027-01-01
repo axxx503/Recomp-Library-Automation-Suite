@@ -1,78 +1,43 @@
+#!/usr/bin/env python3
+"""
+restore_recomp_collection.py (v1.0) — Atomic Steam Cloud Collection & Steam Input Sync.
+
+Upgrades over v0.6:
+- Removes hardcoded `sys.path.append` and `<STEAM_ACCOUNT_ID>` placeholders.
+- Dynamically discovers the account's real cloud collection key (e.g. `user-collections.uc-*`).
+- Uses Unsigned 32-bit AppIDs (`appid & 0xFFFFFFFF`) matching Steam Cloud & localconfig.vdf.
+- Bumps `version = max + 100` and `timestamp = now + 10000` across
+  `cloud-storage-namespace-1.json`, `.modified.json`, and `cloud-storage-namespaces.json`.
+- Refuses edits while `steam.exe` or `steamwebhelper.exe` is running and creates timestamped backups.
+"""
+
+from __future__ import annotations
+
+import argparse
 import json
-import shutil
 import sys
-import time
 from pathlib import Path
 
-sys.path.append(r"C:\Users\<USER>\scripts")
-import fix_steam_vdf
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-cfg = Path(r"C:\Program Files (x86)\Steam\userdata\<STEAM_ACCOUNT_ID>\config")
-sc_path = cfg / "shortcuts.vdf"
-d, _ = fix_steam_vdf.parse_vdf(sc_path.read_bytes())
-sc = d["shortcuts"][1]
+from recomp_suite.config import load_config
+from recomp_suite.vdf_steam import sync_recomp_cloud_collection
 
-appids = [
-    e["appid"][1] & 0xFFFFFFFF
-    for _, (_, e) in sc.items()
-    if e.get("tags", (0, {}))[1]
-]
-print(f"Collected {len(appids)} Recomp appids from shortcuts.vdf")
 
-cs_dir = cfg / "cloudstorage"
-cs_path = cs_dir / "cloud-storage-namespace-1.json"
-mod_path = cs_dir / "cloud-storage-namespace-1.modified.json"
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Atomic Steam Cloud Recomp collection sync (v1.0)")
+    ap.add_argument("--config", type=Path, default=None, help="Optional path to config.json")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--dry-run", action="store_true", default=True, help="Preview without modifying files (default)")
+    g.add_argument("--execute", action="store_true", help="Apply with timestamped backups (Steam must be closed)")
+    ap.add_argument("--steam-input", action="store_true", help="Also set UseSteamControllerConfig=2 in localconfig.vdf")
+    args = ap.parse_args()
 
-shutil.copy2(cs_path, cs_dir / "cloud-storage-namespace-1.json.bak_phase4")
-cs_data = json.loads(cs_path.read_text(encoding="utf-8"))
+    cfg = load_config(args.config)
+    res = sync_recomp_cloud_collection(cfg, execute=args.execute, enable_steam_input=args.steam_input)
+    print(json.dumps(res, indent=2, ensure_ascii=False))
+    return 0
 
-# Remove any existing recomp-library entry and insert fresh one
-cs_data = [item for item in cs_data if item[0] != "user-collections.recomp-library"]
 
-now_ts = int(time.time())
-max_ver = 1
-for _, meta in cs_data:
-    if isinstance(meta, dict) and "version" in meta:
-        try:
-            max_ver = max(max_ver, int(meta["version"]))
-        except Exception:
-            pass
-
-col_value = json.dumps(
-    {
-        "id": "recomp-library",
-        "name": "Recomp Library",
-        "added": appids,
-        "removed": [],
-    },
-    separators=(",", ":"),
-)
-
-new_entry = [
-    "user-collections.recomp-library",
-    {
-        "key": "user-collections.recomp-library",
-        "timestamp": now_ts,
-        "value": col_value,
-        "version": str(max_ver + 1),
-        "conflictResolutionMethod": "custom",
-        "strMethodId": "union-collections",
-    },
-]
-cs_data.append(new_entry)
-cs_path.write_text(json.dumps(cs_data, separators=(",", ":")), encoding="utf-8")
-
-# Also update .modified.json
-mod_data = []
-if mod_path.exists():
-    try:
-        mod_data = json.loads(mod_path.read_text(encoding="utf-8"))
-        if not isinstance(mod_data, list):
-            mod_data = []
-    except Exception:
-        mod_data = []
-mod_data = [x for x in mod_data if x != "user-collections.recomp-library"]
-mod_data.append("user-collections.recomp-library")
-mod_path.write_text(json.dumps(mod_data, separators=(",", ":")), encoding="utf-8")
-
-print("Updated cloud-storage-namespace-1.json & .modified.json with Recomp Library collection!")
+if __name__ == "__main__":
+    sys.exit(main())
